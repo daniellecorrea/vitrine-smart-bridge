@@ -1,5 +1,6 @@
 """Sobe o app Vitrine dentro do runner (Linux), carregando runtime/app.env."""
 
+import logging
 import os
 import sys
 from pathlib import Path
@@ -16,6 +17,9 @@ for raw in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
 repo = Path(os.environ.get("APP_REPO", BASE / "app"))
 os.chdir(repo)
 sys.path.insert(0, str(repo))
+
+for logger_name in ("httpx", "httpcore"):
+    logging.getLogger(logger_name).setLevel(logging.WARNING)
 
 import uvicorn  # noqa: E402
 

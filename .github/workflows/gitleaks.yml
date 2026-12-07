@@ -50,7 +50,24 @@ jobs:
 
           range="${base:+$base..}$HEAD_SHA"
           gitleaks="$RUNNER_TEMP/gitleaks"
+          config="$RUNNER_TEMP/gitleaks-default.toml"
+          ignore="$RUNNER_TEMP/gitleaks-base.ignore"
+          printf '[extend]\nuseDefault = true\n' > "$config"
+          : > "$ignore"
+          if [[ -n "$base" ]] && git cat-file -e "$base:.gitleaksignore" 2>/dev/null; then
+            git show "$base:.gitleaksignore" > "$ignore"
+          fi
+
+          # O Gitleaks também lê o ignore da árvore por padrão. Preserve
+          # o arquivo na varredura, mas não deixe que ele defina exceções.
+          if [[ -e .gitleaksignore || -L .gitleaksignore ]]; then
+            scan_dir=$(mktemp -d .gitleaks-scan.XXXXXX)
+            mv -- .gitleaksignore "$scan_dir/proposed-ignore.txt"
+            trap 'mv -- "$scan_dir/proposed-ignore.txt" .gitleaksignore; rmdir -- "$scan_dir"' EXIT
+          fi
+
+          flags=(--redact=100 --no-banner --ignore-gitleaks-allow --config "$config" --gitleaks-ignore-path "$ignore")
           status=0
-          "$gitleaks" git --redact=100 --no-banner --ignore-gitleaks-allow --log-opts="$range" . || status=$?
-          "$gitleaks" dir --redact=100 --no-banner --ignore-gitleaks-allow . || status=$?
+          "$gitleaks" git "${flags[@]}" --log-opts="$range" . || status=$?
+          "$gitleaks" dir "${flags[@]}" . || status=$?
           exit "$status"

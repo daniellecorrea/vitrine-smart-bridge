@@ -1,0 +1,28 @@
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar ferramentas de teste
+        run: python -m pip install pytest==9.2.0 ruff==0.17.6
+
+      - name: Lint (ruff)
+        run: python -m ruff check --extend-select E402 --output-format=github .
+
+      - name: Testes (pytest)
+        run: python -m pytest -q

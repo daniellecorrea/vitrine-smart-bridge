@@ -1,11 +1,11 @@
 import logging
 import os
-from pathlib import Path
 import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from bridge_log import redact
@@ -14,6 +14,25 @@ BASE = Path(__file__).resolve().parent
 
 
 class BridgeLogTest(unittest.TestCase):
+    def test_redacts_database_password_and_credentials_outside_token_urls(self):
+        fake_bare_token = "123456789:" + "a" * 35
+        line = (
+            f"{fake_bare_token} postgresql+psycopg2://demo:fake%40pass@db.invalid:5432/db "
+            "Authorization: Bearer fake.auth-value "
+            "https://api.invalid/?api_key=fake-key&limit=1"
+        )
+        self.assertEqual(
+            redact(line),
+            "[REDACTED] postgresql+psycopg2://demo:[REDACTED]@db.invalid:5432/db "
+            "Authorization: Bearer [REDACTED] "
+            "https://api.invalid/?api_key=[REDACTED]&limit=1",
+        )
+
+    def test_workflow_routes_bridge_output_through_redactor(self):
+        workflow = (BASE / ".github" / "workflows" / "bridge.yml").read_text(encoding="utf-8")
+        commands = [line.strip() for line in workflow.splitlines() if "run: bash bridge.sh" in line]
+        self.assertEqual(commands, ["run: bash bridge.sh 2>&1 | python -u bridge_log.py"])
+
     def test_redacts_credentials_without_removing_request_details(self):
         line = (
             'INFO httpx HTTP Request: POST https://api.telegram.org/bot123:fake-token/sendMessage '
@@ -37,6 +56,7 @@ class BridgeLogTest(unittest.TestCase):
             ],
             cwd=BASE,
             capture_output=True,
+            check=False,
             text=True,
         )
         self.assertEqual(result.returncode, 7)

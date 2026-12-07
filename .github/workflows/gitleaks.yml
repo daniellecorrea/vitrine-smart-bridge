@@ -55,7 +55,16 @@ jobs:
           printf '[extend]\nuseDefault = true\n' > "$config"
           : > "$ignore"
           if [[ -n "$base" ]] && git cat-file -e "$base:.gitleaksignore" 2>/dev/null; then
-            git show "$base:.gitleaksignore" > "$ignore"
+            git show "$base:.gitleaksignore" | LC_ALL=C awk -F: '
+              { sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "") }
+              length($0) > 4096 { next }
+              /^#/ { print; next }
+              NF != 3 && NF != 4 { next }
+              $NF !~ /^[1-9][0-9]*$/ || $(NF-1) !~ /^[a-zA-Z0-9_-]+$/ { next }
+              $(NF-2) !~ /^[a-zA-Z0-9_./@+ -]+$/ { next }
+              NF == 3 || (NF == 4 && (length($1) == 40 || length($1) == 64) &&
+                           $1 ~ /^[0-9a-f]+$/) { print }
+            ' > "$ignore"
           fi
 
           # O Gitleaks também lê o ignore da árvore por padrão. Preserve

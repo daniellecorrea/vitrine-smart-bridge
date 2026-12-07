@@ -34,11 +34,42 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
+      - name: verificar agendador do Render
+        id: render
+        run: |
+          probe="$RUNNER_TEMP/render_health.py"
+          cat > "$probe" <<'PY'
+          import json
+          from http.client import HTTPException
+          from urllib.request import urlopen
+
+          try:
+              with urlopen("https://vitrine-smart.onrender.com/health", timeout=5) as response:
+                  active = response.status == 200 and json.loads(response.read(65536)).get(
+                      "scheduler"
+                  ) is True
+          except (OSError, HTTPException, ValueError, AttributeError):
+              active = False
+          raise SystemExit(0 if active else 1)
+          PY
+          echo "RENDER_HEALTH_PROBE=$probe" >> "$GITHUB_ENV"
+          active=false
+          for attempt in 1 2 3; do
+            if python3 "$probe"; then
+              active=true
+              break
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep 5; fi
+          done
+          echo "active=$active" >> "$GITHUB_OUTPUT"
+          echo "Render com agendador ativo: $active"
+
       - name: corrente (enfileira o proximo run)
+        if: steps.render.outputs.active == 'false'
         env:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
         run: |
-          # Antes de qualquer coisa: se o setup falhar, o proximo run ja esta na fila.
+          # Em contingência, se o setup falhar o próximo run já está na fila.
           code=$(curl -s -o /dev/null -w "%{http_code}" -m 30 -X POST \
             -H "Authorization: token ${GH_TOKEN}" \
             -H "Accept: application/vnd.github+json" \
@@ -48,9 +79,11 @@ jobs:
           test "$code" = "204"
 
       - name: checkout da ponte
+        if: steps.render.outputs.active == 'false'
         uses: actions/checkout@v4
 
       - name: checkout do app privado
+        if: steps.render.outputs.active == 'false'
         uses: actions/checkout@v4
         with:
           repository: daniellecorrea/vitrine-smart
@@ -60,14 +93,17 @@ jobs:
           fetch-depth: 1
 
       - name: python
+        if: steps.render.outputs.active == 'false'
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
 
       - name: deps do app
+        if: steps.render.outputs.active == 'false'
         run: pip install -r app/requirements.txt
 
       - name: envs
+        if: steps.render.outputs.active == 'false'
         env:
           APP_ENV_B64: ${{ secrets.APP_ENV_B64 }}
           GATEWAY_ENV_B64: ${{ secrets.GATEWAY_ENV_B64 }}
@@ -83,6 +119,7 @@ jobs:
           echo "gateway.env: $(grep -c '=' runtime/gateway.env) chaves"
 
       - name: bridge
+        if: steps.render.outputs.active == 'false'
         env:
           BRIDGE_WA: "0"
           TEST_CHANNEL: ${{ inputs.test_channel }}

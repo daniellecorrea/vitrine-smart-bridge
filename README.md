@@ -15,23 +15,33 @@ minutos ilimitados no Actions, **sem cartão e sem custo**.
 
 ## Como funciona
 
-1. `actions/checkout` clona este repo e depois o app privado (branch
+1. Antes do checkout, o workflow tenta até três vezes ler o `/health` do
+   Render. Com HTTP 200 e `scheduler: true`, termina sem publicar nem
+   enfileirar outro run. Sem esse sinal, inicia a contingência.
+2. `actions/checkout` clona este repo e depois o app privado (branch
    `claude/migracao-vercel-supabase`) usando o secret `PRIVATE_REPO_TOKEN`.
-2. Instala `requirements.txt` (Python 3.13).
-3. Grava `runtime/app.env` a partir do secret `APP_ENV_B64` (base64, nunca
+3. Instala `requirements.txt` (Python 3.13).
+4. Grava `runtime/app.env` a partir do secret `APP_ENV_B64` (base64, nunca
    em texto claro no repo). `runtime/gateway.env` continua disponível para
    quando `BRIDGE_WA=1`.
-4. `bridge.sh` sobe o app em `127.0.0.1:8010`, valida o health e fica de
-   plantão por ~5h44, reiniciando o app se ele cair.
-5. No runner o `PUBLIC_BASE_URL` fica vazio: o ngrok local não existe e o
+5. `bridge.sh` revalida o Render antes de subir o app em `127.0.0.1:8010`
+   e a cada cinco minutos no plantão. Se o Render responder com agendador
+   ativo, a ponte encerra o app com SIGTERM. O próximo run da fila faz a
+   mesma checagem antes de publicar ou enfileirar outro.
+6. No runner o `PUBLIC_BASE_URL` fica vazio: o ngrok local não existe e o
    Instagram usa o CDN da Shopee direto.
 
 ## Cadência
 
-- **Corrente de runs, sem cron**: o primeiro step de cada run enfileira o
-  próximo via `workflow_dispatch` — o cron desta conta não dispara. A
-  `concurrency: bridge` garante um run por vez; o seguinte espera na fila.
-  Cada job cobre ~5h44, então a cobertura é praticamente contínua.
+- **Cron a cada 3h**: mantém a checagem periódica sem acordar o Render
+  com muita frequência. Fora da janela de cobertura da ponte, a primeira
+  checagem de uma queda pode levar até 3h, além de atrasos da fila.
+- **Corrente só na contingência**: quando falta um agendador ativo no
+  Render, o run enfileira o próximo via `workflow_dispatch`. A
+  `concurrency: bridge` mantém um run por vez. Cada run cobre ~5h44.
+- Se a ponte e o Render usam o mesmo banco e a ponte já segura a trava do
+  agendador, o Render pode continuar com `scheduler: false` até a trava
+  ser liberada no fim do run. HTTP 200 sozinho não confirma a retomada.
 - `timeout-minutes: 355` é proposital: fica abaixo das 6h do Actions e acima
   da janela de supervisão.
 - **Heartbeat de cobertura**: `bridge.sh` grava `--heartbeat-start` no
@@ -42,7 +52,8 @@ minutos ilimitados no Actions, **sem cartão e sem custo**.
 
 ## Teste manual
 
-Aba **Actions** → workflow **bridge** → **Run workflow**, informando:
+Aba **Actions** → workflow **bridge** → **Run workflow**, informando
+os campos abaixo. O teste não roda se o Render estiver com agendador ativo:
 
 - `test_channel`: `telegram` ou `instagram` (WhatsApp fica fora da ponte);
 - `test_item`: id do produto na Shopee.

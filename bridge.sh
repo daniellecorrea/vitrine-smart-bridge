@@ -53,6 +53,15 @@ show() {
   fi
 }
 
+render_active() {
+  [ -n "${RENDER_HEALTH_PROBE:-}" ] && python "$RENDER_HEALTH_PROBE"
+}
+
+if render_active; then
+  echo "Render com agendador ativo; ponte não vai subir"
+  exit 0
+fi
+
 echo "modo da ponte: $([ "$BRIDGE_WA" = "1" ] && echo 'app + gateway' || echo 'somente app (gateway local intocado)')"
 start_app
 [ "$BRIDGE_WA" = "1" ] && start_gw
@@ -110,6 +119,10 @@ fi
 # Supervisao: 5h44, reinicia processo morto e mostra sinal de vida a cada 15 min.
 for i in $(seq 1 344); do
   sleep 60
+  if [ $((i % 5)) -eq 0 ] && render_active; then
+    echo "Render com agendador ativo; encerrando contingência"
+    exit 0
+  fi
   if ! kill -0 "$APP_PID" 2>/dev/null; then
     echo "$(date -u +%FT%TZ) app morreu - reiniciando"
     start_app
